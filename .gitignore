@@ -1,0 +1,9 @@
+/target/
+/dist/
+/backup/
+*.exe
+*.dll
+*.pdb
+.vs/
+node_modules/
+*.log

@@ -1,0 +1,24 @@
+[package]
+name = "musicstream"
+version = "1.0.0"
+edition = "2021"
+
+[[bin]]
+name = "MusicStream"
+path = "src/main.rs"
+
+[dependencies]
+windows-core.workspace = true
+ms-core = { path = "../core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+semver = "1"
+sha2 = "0.11"
+tempfile = "3"
+windows = { workspace = true, features = [
+    "Win32_Networking_WinHttp", "Win32_Graphics_Direct2D_Common", "Win32_Graphics_DirectWrite",
+    "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Gdi", "Win32_Graphics_Dwm",
+    "Win32_System_SystemInformation", "Win32_System_Diagnostics_ToolHelp", "Win32_System_LibraryLoader", "Win32_System_Registry", "Win32_Storage_FileSystem",
+    "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_HiDpi", "Win32_UI_WindowsAndMessaging",
+    "Win32_UI_Shell", "Foundation_Numerics"
+] }

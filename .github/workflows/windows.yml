@@ -1,0 +1,82 @@
+name: MusicStream Windows
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Select stable Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy
+          rustup default stable
+      - name: Check version and release notes
+        run: |
+          $metadata = cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json
+          $version = ($metadata.packages | Where-Object name -eq musicstream).version
+          if ($version -notmatch '^\d+\.\d+\.\d+$' -or ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -cne "v$version")) {
+            throw "Expected stable tag v$version"
+          }
+          $notes = Get-Content -LiteralPath "docs/releases/v$version.md" -Raw
+          if ([string]::IsNullOrWhiteSpace($notes)) { throw "Missing release notes for v$version" }
+          "VERSION=$version" >> $env:GITHUB_ENV
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Lint
+        run: |
+          . ./scripts/msvc.ps1
+          cargo clippy --locked --workspace --all-targets -- -D warnings
+      - name: Test
+        run: |
+          . ./scripts/msvc.ps1
+          cargo test --locked --workspace
+      - name: Package Windows x64
+        run: ./scripts/package.ps1
+      - name: Verify ZIP and test the update manifest against the packaged EXE
+        run: |
+          . ./scripts/msvc.ps1
+          $notes = Get-Content -LiteralPath "docs/releases/v$env:VERSION.md" -Raw
+          $env:MUSICSTREAM_DIST = (Resolve-Path dist).Path
+          Push-Location dist
+          try { ../scripts/release-manifest.ps1 -Tag "v$env:VERSION" -Notes $notes.Trim() }
+          finally { Pop-Location }
+          cargo test --locked -p musicstream --bin MusicStream update::tests::packaged_update -- --ignored --exact
+      - uses: actions/upload-artifact@v6
+        if: github.ref_type == 'tag'
+        with:
+          name: windows-x64
+          path: |
+            dist/MusicStream-${{ env.VERSION }}-win64.exe
+            dist/MusicStream-${{ env.VERSION }}-win64.zip
+            dist/MusicStream.json
+          if-no-files-found: error
+
+  release:
+    needs: windows
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: windows-x64
+      - name: Publish stable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $manifest = Get-Content -LiteralPath MusicStream.json -Raw | ConvertFrom-Json
+          if ($manifest.tag_name -cne $env:GITHUB_REF_NAME) { throw 'Manifest tag mismatch' }
+          $base = "MusicStream-$($env:GITHUB_REF_NAME.Substring(1))-win64"
+          $manifest.body | Set-Content -LiteralPath notes.md -Encoding utf8NoBOM
+          gh release create $env:GITHUB_REF_NAME "$base.exe" "$base.zip" MusicStream.json --repo $env:GITHUB_REPOSITORY --verify-tag --latest --notes-file notes.md --title "MusicStream $env:GITHUB_REF_NAME"
